@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import json
 import os
 import re
 import time
@@ -11,20 +12,17 @@ TELEGRAM_BOT_TOKEN = os.environ['TELEGRAM_BOT_TOKEN']
 TELEGRAM_TARGET_CHAT_ID = int(os.environ['TELEGRAM_CHAT_ID'])
 TELEGRAM_GREETINGS_CHAT_ID = int(os.environ['TELEGRAM_GREETINGS_CHAT_ID'])
 TELEGRAM_API_URL = f'https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}'
+TELEGRAM_CHANNEL_URL = 'https://t.me/aoc_club'
+# Previous post is kept between runs by the workflow cache
+LAST_POST_PATH = 'aoc-last-post.json'
 
-EMOJI_SMILE = '\U0001F642'
 EMOJI_CHRISTMAS_TREE = '\U0001F384'
 EMOJI_YAWNING = '\U0001F971'
-EMOJI_ONE = '\U0000261D\U0000FE0F'
-EMOJI_TWO = '\U0000270C\U0000FE0F'
-EMOJI_CROSSED = '\U0001FAF0'
+EMOJI_UNLOCKED = '\U0001F513'
 
-def escape(text: str) -> str:
-    special_chars = ['_', '*', '[', ']', '(', ')', '~', '`', '>', '#', '+', '-', '=', '|', '{', '}', '.', '!']
-    for char in special_chars:
-        if char in text:
-            text = text.replace(char, f'\\{char}')
-    return text
+def utf16_length(text: str) -> int:
+    # Telegram counts entity offsets and lengths in UTF-16 code units
+    return len(text.encode('utf-16-le')) // 2
 
 # 0. Get greeting and wait for Midnight EST
 start = datetime.now(timezone.utc)
@@ -43,32 +41,17 @@ sent_at = latest_message and datetime.fromtimestamp(latest_message['date'], time
 # Use it only if it exists and is not for the previous day
 if sent_at and (start - sent_at).total_seconds() < 24 * 60 * 60:
     greeting = latest_message['text']
+    greeting_entities = latest_message.get('entities', [])
 else:
     # Fallback to the default greeting if there is no a prepared one.
-    greeting = escape('Продолжим?')
+    greeting = 'Продолжим?'
+    greeting_entities = []
 print('Greeting:', greeting)
 
 # Wait for new task availability
 target_time = datetime(start.year, start.month, start.day, 5, 0, 1, tzinfo=timezone.utc)  # Midnight EST (UTC-5)
 remaining = target_time - start
 remaining_seconds = remaining.total_seconds()
-
-# Easter egg in rules. One rule per day
-third_rule = [
-    'Это правило никто не увидит\\.',
-    'Делать вовремя \\- удел слабых\\.',
-    'Не забывай спать\\!',
-    'Получай удовольствие\\!',
-    'O\\(n\\^n\\) \\- не так и плохо, если n маленькое\\.',
-    'Hardcode \\- это тоже алгоритм\\.',
-    'Все мы иногда не умеем читать\\.',
-    'Если работает на твоей машине \\- этого достаточно\\.',
-    'Копипаста из прошлогодних решений не считается за читерство\\.',
-    'Рефакторинг можно отложить на январь\\.',
-    'НИКОМУ не рассказывать про Advent of Code\\.',
-    'Алгоритм не должен вредить программисту или своим бездействием допустить, чтобы программисту был нанесён вред\\.',
-    'После этой задачи можно и подготовкой к Рождеству заняться\\.',
-]
 
 if remaining_seconds > 0:
     print(f'Sleep for {remaining}')
@@ -94,19 +77,27 @@ response.raise_for_status()
 title = re.search('<article class="day-desc"><h2>--- (.+) ---</h2>', response.text).group(1)
 print('Title:', title)
 
-# 2. Build message
-message = (
-    f'{EMOJI_CHRISTMAS_TREE} *[{escape(title)}]({day_url})*\n'
-    '\n'
-    f'{greeting}\n'
-    '\n'
-    f'**>*На всякий случай напомню правила*\n'
-    '> \n'
-    f'>{EMOJI_ONE} Обсуждаем задачи в комментариях к посту\n'
-    f'>{EMOJI_TWO} Прячь все спойлеры ||вот так|| в день публикации задачи\\. '
-    f'На следующий день тред открыт для спойлеров {EMOJI_SMILE}\n'
-    f'>{EMOJI_CROSSED} {third_rule[int(day)]}||'
-)
+# 2. Build message as plain text with formatting entities
+message = f'{EMOJI_CHRISTMAS_TREE} '
+entities = [
+    {'type': 'bold', 'offset': utf16_length(message), 'length': utf16_length(title)},
+    {'type': 'text_link', 'offset': utf16_length(message), 'length': utf16_length(title), 'url': day_url},
+]
+message += f'{title}\n\n'
+entities += [{**entity, 'offset': entity['offset'] + utf16_length(message)} for entity in greeting_entities]
+message += greeting
+
+# Link to the previous post of this year, if there is one
+previous_post = None
+if os.path.exists(LAST_POST_PATH):
+    with open(LAST_POST_PATH) as file:
+        previous_post = json.load(file)
+if previous_post and previous_post['year'] == year and int(previous_post['day']) < int(day):
+    previous_post_url = f'{TELEGRAM_CHANNEL_URL}/{previous_post["message_id"]}'
+    message += f'\n\n{EMOJI_UNLOCKED} '
+    link_text = f'Тред Day {previous_post["day"]} открыт для спойлеров'
+    entities.append({'type': 'text_link', 'offset': utf16_length(message), 'length': utf16_length(link_text), 'url': previous_post_url})
+    message += link_text
 
 # 3. Send the message to Telegram
 response = requests.post(
@@ -114,7 +105,10 @@ response = requests.post(
     json={
         'chat_id': TELEGRAM_TARGET_CHAT_ID,
         'text': message,
-        'parse_mode': 'MarkdownV2',
+        'entities': entities,
     }
 )
 response.raise_for_status()
+
+with open(LAST_POST_PATH, 'w') as file:
+    json.dump({'year': year, 'day': day, 'message_id': response.json()['result']['message_id']}, file)

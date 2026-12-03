@@ -41,10 +41,10 @@ updates = requests.get(f'{TELEGRAM_API_URL}/getUpdates').json()['result']
 print(f'Got {len(updates)} updates:', dict(Counter(next(key for key in update if key != 'update_id') for update in updates)))
 for update in updates:
     kind = next(key for key in update if key != 'update_id')
-    message = update[kind]
-    print(f'- {kind}: greetings chat {message["chat"]["id"] == TELEGRAM_GREETINGS_CHAT_ID}, '
+    message = update[kind]  # some update kinds have no chat or date, so don't rely on them
+    print(f'- {kind}: greetings chat {message.get("chat", {}).get("id") == TELEGRAM_GREETINGS_CHAT_ID}, '
           f'sender matches {message.get("from", {}).get("id") == TELEGRAM_GREETINGS_CHAT_ID}, '
-          f'age {(start.timestamp() - message["date"]) / 3600:.1f}h, has text {"text" in message}')
+          f'age {(start.timestamp() - message.get("date", start.timestamp())) / 3600:.1f}h, has text {"text" in message}')
 
 latest_message = next(
     (message for update in reversed(updates)

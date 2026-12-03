@@ -1,10 +1,17 @@
 name: Publish Advent of Code task
 
 on:
+  # The main trigger is a dispatch from cron-job.org at 04:50 UTC, as GitHub's schedule can be hours late or dropped.
+  # This schedule is a backup: whichever run comes second sees today's post and skips.
   schedule:
     # Every day at half an hour before Midnight EST (UTC-5) from 1 to 12 December
     - cron: '30 4 1-12 12 *'
   workflow_dispatch:
+
+# Runs wait for each other, so the second one sees the post saved by the first
+concurrency:
+  group: advent-of-code-notify
+  cancel-in-progress: false
 
 jobs:
   publish:

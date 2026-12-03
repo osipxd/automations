@@ -46,11 +46,6 @@ for update in updates:
           f'sender matches {message.get("from", {}).get("id") == TELEGRAM_GREETINGS_CHAT_ID}, '
           f'age {(start.timestamp() - message["date"]) / 3600:.1f}h, has text {"text" in message}')
 
-# Scheduled runs can be delayed for hours, so a late one might come after a manual run
-if previous_post and previous_post['year'] == year and previous_post['day'] == day:
-    print(f'Day {day} is already posted, skipping')
-    sys.exit()
-
 latest_message = next(
     (message for update in reversed(updates)
      if (message := update.get('message') or update.get('edited_message'))
@@ -69,6 +64,11 @@ else:
     greeting = 'Продолжим?'
     greeting_entities = []
 print('Greeting:', greeting)
+
+# Scheduled runs can be delayed for hours, so a late one might come after a manual run
+if previous_post and previous_post['year'] == year and previous_post['day'] == day:
+    print(f'Day {day} is already posted, skipping')
+    sys.exit()
 
 # Wait for new task availability
 target_time = datetime(start.year, start.month, start.day, 5, 0, 1, tzinfo=timezone.utc)  # Midnight EST (UTC-5)

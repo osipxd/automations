@@ -2,7 +2,9 @@
 import json
 import os
 import re
+import sys
 import time
+from collections import Counter
 from datetime import datetime, timezone
 
 import requests
@@ -26,9 +28,25 @@ def utf16_length(text: str) -> int:
 
 # 0. Get greeting and wait for Midnight EST
 start = datetime.now(timezone.utc)
+year, day = str(start.year), str(start.day)
+
+# The previous post, kept between runs by the workflow cache
+previous_post = None
+if os.path.exists(LAST_POST_PATH):
+    with open(LAST_POST_PATH) as file:
+        previous_post = json.load(file)
 
 # Get the latest message from greetings chat
 updates = requests.get(f'{TELEGRAM_API_URL}/getUpdates').json()['result']
+print(f'Got {len(updates)} updates:', dict(Counter(next(key for key in update if key != 'update_id') for update in updates)))
+print('From greetings chat:', sum(1 for update in updates
+                                  if (update.get('message') or update.get('edited_message') or {}).get('chat', {}).get('id') == TELEGRAM_GREETINGS_CHAT_ID))
+
+# Scheduled runs can be delayed for hours, so a late one might come after a manual run
+if previous_post and previous_post['year'] == year and previous_post['day'] == day:
+    print(f'Day {day} is already posted, skipping')
+    sys.exit()
+
 latest_message = next(
     (message for update in reversed(updates)
      if (message := update.get('message') or update.get('edited_message'))
@@ -59,7 +77,6 @@ if remaining_seconds > 0:
 print(f'Started at {datetime.now(timezone.utc).time()} UTC')
 
 # 1. Retrieve the daily task and parse it
-year, day = str(start.year), str(start.day)
 day_url = f'{AOC_URL}/{year}/day/{day}'
 
 print('Getting task title from AoC website...')
@@ -88,10 +105,6 @@ entities += [{**entity, 'offset': entity['offset'] + utf16_length(message)} for 
 message += greeting
 
 # Link to the previous post of this year, if there is one
-previous_post = None
-if os.path.exists(LAST_POST_PATH):
-    with open(LAST_POST_PATH) as file:
-        previous_post = json.load(file)
 if previous_post and previous_post['year'] == year and int(previous_post['day']) < int(day):
     previous_post_url = f'{TELEGRAM_CHANNEL_URL}/{previous_post["message_id"]}'
     message += f'\n\n{EMOJI_UNLOCKED} '

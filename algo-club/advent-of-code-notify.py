@@ -39,8 +39,12 @@ if os.path.exists(LAST_POST_PATH):
 # Get the latest message from greetings chat
 updates = requests.get(f'{TELEGRAM_API_URL}/getUpdates').json()['result']
 print(f'Got {len(updates)} updates:', dict(Counter(next(key for key in update if key != 'update_id') for update in updates)))
-print('From greetings chat:', sum(1 for update in updates
-                                  if (update.get('message') or update.get('edited_message') or {}).get('chat', {}).get('id') == TELEGRAM_GREETINGS_CHAT_ID))
+for update in updates:
+    kind = next(key for key in update if key != 'update_id')
+    message = update[kind]
+    print(f'- {kind}: greetings chat {message["chat"]["id"] == TELEGRAM_GREETINGS_CHAT_ID}, '
+          f'sender matches {message.get("from", {}).get("id") == TELEGRAM_GREETINGS_CHAT_ID}, '
+          f'age {(start.timestamp() - message["date"]) / 3600:.1f}h, has text {"text" in message}')
 
 # Scheduled runs can be delayed for hours, so a late one might come after a manual run
 if previous_post and previous_post['year'] == year and previous_post['day'] == day:

@@ -8,6 +8,8 @@ from collections import Counter
 from datetime import datetime, timezone
 
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util import Retry
 
 AOC_URL = 'https://adventofcode.com'
 TELEGRAM_BOT_TOKEN = os.environ['TELEGRAM_BOT_TOKEN']
@@ -17,6 +19,10 @@ TELEGRAM_API_URL = f'https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}'
 TELEGRAM_CHANNEL_URL = 'https://t.me/aoc_club'
 # Previous post is kept between runs by the workflow cache
 LAST_POST_PATH = 'aoc-last-post.json'
+
+# Retry network errors like a reset connection
+http = requests.Session()
+http.mount('https://', HTTPAdapter(max_retries=Retry(total=5, backoff_factor=2)))
 
 EMOJI_CHRISTMAS_TREE = '\U0001F384'
 EMOJI_YAWNING = '\U0001F971'
@@ -37,7 +43,7 @@ if os.path.exists(LAST_POST_PATH):
         previous_post = json.load(file)
 
 # Get the latest message from greetings chat
-updates = requests.get(f'{TELEGRAM_API_URL}/getUpdates').json()['result']
+updates = http.get(f'{TELEGRAM_API_URL}/getUpdates').json()['result']
 print(f'Got {len(updates)} updates:', dict(Counter(next(key for key in update if key != 'update_id') for update in updates)))
 for update in updates:
     kind = next(key for key in update if key != 'update_id')
@@ -87,7 +93,7 @@ print('Getting task title from AoC website...')
 # AOC website might be overloaded, so we should retry requests
 retry_delay = 5 # seconds
 while True:
-    response = requests.get(day_url)
+    response = http.get(day_url)
     if response.status_code != 504:
         break
     print(f'Got 504 error, retrying in {retry_delay} seconds...')
@@ -117,7 +123,7 @@ if previous_post and previous_post['year'] == year and int(previous_post['day'])
     message += link_text
 
 # 3. Send the message to Telegram
-response = requests.post(
+response = http.post(
     f'{TELEGRAM_API_URL}/sendMessage',
     json={
         'chat_id': TELEGRAM_TARGET_CHAT_ID,
